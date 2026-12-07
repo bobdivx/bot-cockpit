@@ -54,14 +54,31 @@ export function Shell({
     void reload();
     const onHash = () => setRoute(readRoute());
     window.addEventListener('hashchange', onHash);
-    const source = new EventSource('/api/stream');
     const bump = () => setTick((value) => value + 1);
-    source.addEventListener('bot.updated', bump);
-    source.addEventListener('usage.changed', bump);
-    source.addEventListener('event.created', bump);
+    // Sur Vercel, un flux SSE garde une fonction active par onglet jusqu'au maxDuration puis se reconnecte en boucle.
+    // Par défaut : rafraîchissement toutes les 45 s, onglet visible uniquement. Le SSE reste disponible pour un
+    // hébergement permanent (NAS) en construisant avec VITE_BOT_COCKPIT_SSE=1.
+    if (import.meta.env.VITE_BOT_COCKPIT_SSE === '1') {
+      const source = new EventSource('/api/stream');
+      source.addEventListener('bot.updated', bump);
+      source.addEventListener('usage.changed', bump);
+      source.addEventListener('event.created', bump);
+      return () => {
+        window.removeEventListener('hashchange', onHash);
+        source.close();
+      };
+    }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') bump();
+    }, 45_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') bump();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.removeEventListener('hashchange', onHash);
-      source.close();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
 
